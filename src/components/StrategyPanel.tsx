@@ -6,7 +6,7 @@ interface StrategyPanelProps {
   strategy: Strategy | null;
 }
 
-const StrategyPanelComponent = ({ strategy }: StrategyPanelProps) => {
+export function StrategyPanel({ strategy }: StrategyPanelProps) {
   if (!strategy) return null;
 
   return (
@@ -56,6 +56,4 @@ const StrategyPanelComponent = ({ strategy }: StrategyPanelProps) => {
       </div>
     </div>
   );
-};
-
-export const StrategyPanel = React.memo(StrategyPanelComponent);
+}

@@ -1,12 +1,8 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Mic, MicOff, Sun, Moon } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Mic, MicOff } from 'lucide-react';
 import { InterviewAgent } from '../agent/InterviewAgent';
 import { InterviewContext } from '../types/agent';
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
-import { useTheme } from '../hooks/useTheme';
-import { debounce } from '../utils/debounce';
-import { logger } from '../utils/secureLogger';
-import { ErrorBoundary } from './ErrorBoundary';
 import { AgentStatus } from './AgentStatus';
 import { PredictionDisplay } from './PredictionDisplay';
 import { StrategyPanel } from './StrategyPanel';
@@ -26,44 +22,6 @@ export function InterviewInterface({
   const [copied, setCopied] = useState(false);
   const [currentAnswer, setCurrentAnswer] = useState<string | null>(null);
   const [finalQuestion, setFinalQuestion] = useState<string>('');
-  const debouncedAnalyzeRef = useRef<((partial: string) => void) | null>(null);
-  const requestIdRef = useRef(0);
-  const isMountedRef = useRef(true);
-  const { effectiveTheme, toggleTheme } = useTheme();
-
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
-
-  const analyzeInput = useCallback((partial: string) => {
-    if (agent) {
-      try {
-        const analysis = agent.analyzeInput(partial);
-        if (analysis.predictedIntent.type !== 'unknown' && analysis.confidence > 0.7) {
-          const requestId = ++requestIdRef.current;
-          agent.generateAnswer(partial).then(answer => {
-            if (isMountedRef.current && requestId === requestIdRef.current) {
-              setCurrentAnswer(answer);
-            }
-          }).catch(err => {
-            logger.error('Failed to generate answer', err);
-            if (isMountedRef.current && requestId === requestIdRef.current) {
-              setCurrentAnswer(null);
-            }
-          });
-        }
-      } catch (error) {
-        logger.error('Input analysis failed', error as Error);
-      }
-    }
-  }, [agent]);
-
-  useEffect(() => {
-    debouncedAnalyzeRef.current = debounce(analyzeInput, 300);
-  }, [analyzeInput]);
 
   const {
     transcript,
@@ -74,10 +32,24 @@ export function InterviewInterface({
     isBrowserSupportsSpeechRecognition,
   } = useSpeechRecognition({
     onTranscript: useCallback((partial) => {
-      if (debouncedAnalyzeRef.current) {
-        debouncedAnalyzeRef.current(partial);
+      if (agent) {
+        const analysis = agent.analyzeInput(partial);
+        if (analysis.predictedIntent.type !== 'unknown') {
+          // Generate mock answer based on question type
+          const mockAnswers: Record<string, string> = {
+            technical: 'I would approach this by first understanding the requirements, breaking it down into components, and then designing a scalable solution. For example, I\'d consider the architecture, choose appropriate technologies, and implement with optimization in mind.',
+            behavioral: 'In my previous role, I faced a similar situation. Here\'s how I handled it: First, I analyzed the problem. Then, I collaborated with my team to develop a solution. The result was a 30% improvement in our process.',
+            experience: 'I have significant experience with this. Throughout my career, I\'ve worked with various technologies and teams. This has taught me the importance of continuous learning and staying current with industry trends.',
+            motivation: 'I\'m interested in this opportunity because it aligns with my career goals and the work you\'re doing is fascinating. I believe my background in building scalable systems would be valuable here.',
+            personal: 'I value technical excellence and continuous improvement. I think that\'s important because it drives innovation and helps build better products.',
+            unknown: 'That\'s a great question. Let me think about that.',
+          };
+
+          const answer = mockAnswers[analysis.predictedIntent.type] || mockAnswers.unknown;
+          setCurrentAnswer(answer);
+        }
       }
-    }, []),
+    }, [agent]),
     onFinalTranscript: useCallback((final) => {
       if (agent) {
         setFinalQuestion(prev => prev + final + ' ');
@@ -100,14 +72,9 @@ export function InterviewInterface({
     if (currentAnswer) {
       navigator.clipboard.writeText(currentAnswer);
       setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
     }
   }, [currentAnswer]);
-
-  useEffect(() => {
-    if (!copied) return;
-    const timeoutId = setTimeout(() => setCopied(false), 2000);
-    return () => clearTimeout(timeoutId);
-  }, [copied]);
 
   const toggleListening = () => {
     if (isListening) {
@@ -137,67 +104,43 @@ export function InterviewInterface({
     <>
       <div className="flex flex-col h-screen bg-gray-900 text-white">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-gray-700 bg-gray-800 flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold">
-              Interview: <span className="text-blue-400">{interviewContext.roleTitle}</span>
-            </h1>
-            <p className="text-sm text-gray-400 mt-1">
-              {interviewContext.companyName} • Agentic Mode Active
-            </p>
-          </div>
-          <button
-            onClick={toggleTheme}
-            className="p-2 hover:bg-gray-700 rounded-lg transition-colors"
-            aria-label={`Switch to ${effectiveTheme === 'dark' ? 'light' : 'dark'} mode`}
-            title={`Current: ${effectiveTheme} mode`}
-          >
-            {effectiveTheme === 'dark' ? (
-              <Sun className="w-5 h-5 text-yellow-400" />
-            ) : (
-              <Moon className="w-5 h-5 text-indigo-400" />
-            )}
-          </button>
+        <div className="px-6 py-4 border-b border-gray-700 bg-gray-800">
+          <h1 className="text-2xl font-bold">
+            Interview: <span className="text-blue-400">{interviewContext.roleTitle}</span>
+          </h1>
+          <p className="text-sm text-gray-400 mt-1">
+            {interviewContext.companyName} • Agentic Mode Active
+          </p>
         </div>
 
         {/* Main Content */}
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* Agent Status */}
-          <ErrorBoundary level="component">
-            <AgentStatus
-              state={agent.getState()}
-              confidence={agent.getConfidence()}
-              onShowThoughts={() => setShowThoughts(true)}
-            />
-          </ErrorBoundary>
+          <AgentStatus
+            state={agent.getState()}
+            confidence={agent.getConfidence()}
+            onShowThoughts={() => setShowThoughts(true)}
+          />
 
           {/* Prediction Display */}
-          <ErrorBoundary level="component">
-            <PredictionDisplay predictedIntent={agent.getPredictedIntent()} />
-          </ErrorBoundary>
+          <PredictionDisplay predictedIntent={agent.getPredictedIntent()} />
 
           {/* Strategy Panel */}
-          <ErrorBoundary level="component">
-            <StrategyPanel strategy={agent.getCurrentStrategy()} />
-          </ErrorBoundary>
+          <StrategyPanel strategy={agent.getCurrentStrategy()} />
 
           {/* Question Display */}
-          <ErrorBoundary level="component">
-            <QuestionDisplay
-              question={finalQuestion || transcript}
-              isPartial={!finalQuestion && !!transcript}
-            />
-          </ErrorBoundary>
+          <QuestionDisplay
+            question={finalQuestion || transcript}
+            isPartial={!finalQuestion && !!transcript}
+          />
 
           {/* Answer Panel */}
-          <ErrorBoundary level="component">
-            <AnswerPanel
-              answer={currentAnswer}
-              isGenerating={!finalQuestion && !!transcript}
-              onCopy={handleCopyAnswer}
-              copied={copied}
-            />
-          </ErrorBoundary>
+          <AnswerPanel
+            answer={currentAnswer}
+            isGenerating={!finalQuestion && !!transcript}
+            onCopy={handleCopyAnswer}
+            copied={copied}
+          />
         </div>
 
         {/* Control Bar */}
@@ -214,8 +157,6 @@ export function InterviewInterface({
 
           <button
             onClick={toggleListening}
-            aria-label={isListening ? 'Stop listening to interview' : 'Start listening to interview'}
-            aria-pressed={isListening}
             className={`flex items-center gap-2 px-6 py-2 rounded-lg font-medium transition-all ${
               isListening
                 ? 'bg-red-600 hover:bg-red-700'

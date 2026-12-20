@@ -6,7 +6,7 @@ interface PredictionDisplayProps {
   predictedIntent: PredictedIntent | null;
 }
 
-const PredictionDisplayComponent = ({ predictedIntent }: PredictionDisplayProps) => {
+export function PredictionDisplay({ predictedIntent }: PredictionDisplayProps) {
   if (!predictedIntent || predictedIntent.type === 'unknown') {
     return null;
   }
@@ -44,6 +44,4 @@ const PredictionDisplayComponent = ({ predictedIntent }: PredictionDisplayProps)
       </div>
     </div>
   );
-};
-
-export const PredictionDisplay = React.memo(PredictionDisplayComponent);
+}
